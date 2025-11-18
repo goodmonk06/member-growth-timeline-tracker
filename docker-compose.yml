@@ -18,6 +18,29 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - growth_tracker_network
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: growth_tracker_app
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/growth_tracker?schema=public
+      - NODE_ENV=production
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - growth_tracker_network
 
 volumes:
   postgres_data:
+
+networks:
+  growth_tracker_network:
+    driver: bridge

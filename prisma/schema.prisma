@@ -17,6 +17,20 @@ enum MilestoneCategory {
   other
 }
 
+enum GoalStatus {
+  draft
+  active
+  completed
+  abandoned
+}
+
+enum PathwayStatus {
+  not_started
+  in_progress
+  completed
+  paused
+}
+
 model GrowthMilestone {
   id                  String             @id @default(cuid())
   communityId         String
@@ -24,12 +38,18 @@ model GrowthMilestone {
   name                String             // display name
   descriptionMarkdown String             @db.Text
   category            MilestoneCategory  @default(other)
+  pointValue          Int                @default(10)  // points awarded for achieving this milestone
+  iconEmoji           String?            // optional emoji icon
   createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
 
   events              MemberGrowthEvent[]
+  pathwaySteps        PathwayMilestone[]
+  goals               GrowthGoal[]
 
   @@unique([communityId, key])
   @@index([communityId])
+  @@index([category])
 }
 
 model MemberGrowthEvent {
@@ -39,13 +59,19 @@ model MemberGrowthEvent {
   ts              DateTime        // timestamp when event occurred
   notesMarkdown   String?         @db.Text
   evidenceRefJson String?         @db.Text  // JSON with references to evidence (quests, rituals, etc.)
+  pointsEarned    Int             @default(0)  // points earned from this event
+  isPublic        Boolean         @default(true)  // whether visible to community
   createdAt       DateTime        @default(now())
 
   milestone       GrowthMilestone @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+  profile         MemberProfile?  @relation(fields: [memberId], references: [memberId], onDelete: Cascade)
+  reactions       EventReaction[]
+  comments        EventComment[]
 
   @@index([memberId])
   @@index([milestoneId])
   @@index([ts])
+  @@index([isPublic])
 }
 
 model MemberGrowthSummary {
@@ -55,5 +81,171 @@ model MemberGrowthSummary {
   summaryMarkdown String   @db.Text
   tagsJson        String?  @db.Text  // JSON array of tags like ["leader", "mentor", "active"]
 
+  profile         MemberProfile? @relation(fields: [memberId], references: [memberId], onDelete: Cascade)
+
   @@index([memberId])
+}
+
+model MemberProfile {
+  memberId        String   @id  // links to external member/user system
+  communityId     String
+  displayName     String
+  bio             String?  @db.Text
+  avatarUrl       String?
+  timezone        String?  @default("UTC")
+  preferencesJson String?  @db.Text  // JSON with user preferences
+  totalPoints     Int      @default(0)
+  currentStreak   Int      @default(0)  // current streak in days
+  longestStreak   Int      @default(0)  // longest streak ever
+  joinedAt        DateTime @default(now())
+  lastActiveAt    DateTime @default(now())
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  events          MemberGrowthEvent[]
+  summary         MemberGrowthSummary?
+  goals           GrowthGoal[]
+  pathways        MemberPathway[]
+  streaks         GrowthStreak[]
+  reactionsGiven  EventReaction[]
+  commentsPosted  EventComment[]
+
+  @@index([communityId])
+  @@index([lastActiveAt])
+}
+
+model GrowthGoal {
+  id              String      @id @default(cuid())
+  memberId        String
+  communityId     String
+  title           String
+  descriptionMarkdown String? @db.Text
+  targetMilestoneId String?   // optional: link to specific milestone
+  targetDate      DateTime?
+  status          GoalStatus  @default(draft)
+  progress        Int         @default(0)  // 0-100 percentage
+  metadataJson    String?     @db.Text  // custom metadata
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  completedAt     DateTime?
+
+  profile         MemberProfile    @relation(fields: [memberId], references: [memberId], onDelete: Cascade)
+  targetMilestone GrowthMilestone? @relation(fields: [targetMilestoneId], references: [id], onDelete: SetNull)
+
+  @@index([memberId])
+  @@index([communityId])
+  @@index([status])
+}
+
+model GrowthPathway {
+  id                  String   @id @default(cuid())
+  communityId         String
+  key                 String   // unique within community
+  name                String
+  descriptionMarkdown String   @db.Text
+  category            MilestoneCategory @default(other)
+  estimatedDays       Int?     // estimated completion time
+  iconEmoji           String?
+  isPublished         Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  steps               PathwayMilestone[]
+  enrollments         MemberPathway[]
+
+  @@unique([communityId, key])
+  @@index([communityId])
+  @@index([isPublished])
+}
+
+model PathwayMilestone {
+  id              String   @id @default(cuid())
+  pathwayId       String
+  milestoneId     String
+  orderIndex      Int      // step order in pathway
+  isOptional      Boolean  @default(false)
+  descriptionOverride String? @db.Text  // custom description for this pathway context
+
+  pathway         GrowthPathway   @relation(fields: [pathwayId], references: [id], onDelete: Cascade)
+  milestone       GrowthMilestone @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+
+  @@unique([pathwayId, orderIndex])
+  @@index([pathwayId])
+  @@index([milestoneId])
+}
+
+model MemberPathway {
+  id              String        @id @default(cuid())
+  memberId        String
+  pathwayId       String
+  status          PathwayStatus @default(not_started)
+  progress        Int           @default(0)  // 0-100 percentage
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  profile         MemberProfile @relation(fields: [memberId], references: [memberId], onDelete: Cascade)
+  pathway         GrowthPathway @relation(fields: [pathwayId], references: [id], onDelete: Cascade)
+
+  @@unique([memberId, pathwayId])
+  @@index([memberId])
+  @@index([pathwayId])
+  @@index([status])
+}
+
+model EventReaction {
+  id              String   @id @default(cuid())
+  eventId         String
+  memberId        String
+  emoji           String   // emoji reaction
+  createdAt       DateTime @default(now())
+
+  event           MemberGrowthEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  profile         MemberProfile     @relation(fields: [memberId], references: [memberId], onDelete: Cascade)
+
+  @@unique([eventId, memberId, emoji])
+  @@index([eventId])
+  @@index([memberId])
+}
+
+model EventComment {
+  id              String   @id @default(cuid())
+  eventId         String
+  memberId        String
+  contentMarkdown String   @db.Text
+  parentId        String?  // for threaded comments
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  event           MemberGrowthEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  profile         MemberProfile     @relation(fields: [memberId], references: [memberId], onDelete: Cascade)
+  parent          EventComment?     @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies         EventComment[]    @relation("CommentReplies")
+
+  @@index([eventId])
+  @@index([memberId])
+  @@index([parentId])
+  @@index([createdAt])
+}
+
+model GrowthStreak {
+  id              String   @id @default(cuid())
+  memberId        String
+  communityId     String
+  streakType      String   // e.g., "daily_checkin", "meditation", "coding"
+  currentCount    Int      @default(0)
+  longestCount    Int      @default(0)
+  startDate       DateTime
+  lastActivityDate DateTime
+  metadataJson    String?  @db.Text
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  profile         MemberProfile @relation(fields: [memberId], references: [memberId], onDelete: Cascade)
+
+  @@unique([memberId, communityId, streakType])
+  @@index([memberId])
+  @@index([communityId])
+  @@index([lastActivityDate])
 }
