@@ -1,0 +1,59 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MilestoneCategory {
+  inner_work
+  skill
+  service
+  other
+}
+
+model GrowthMilestone {
+  id                  String             @id @default(cuid())
+  communityId         String
+  key                 String             // unique identifier within community (e.g., "first_quest", "meditation_10h")
+  name                String             // display name
+  descriptionMarkdown String             @db.Text
+  category            MilestoneCategory  @default(other)
+  createdAt           DateTime           @default(now())
+
+  events              MemberGrowthEvent[]
+
+  @@unique([communityId, key])
+  @@index([communityId])
+}
+
+model MemberGrowthEvent {
+  id              String          @id @default(cuid())
+  memberId        String          // reference to member in your system
+  milestoneId     String
+  ts              DateTime        // timestamp when event occurred
+  notesMarkdown   String?         @db.Text
+  evidenceRefJson String?         @db.Text  // JSON with references to evidence (quests, rituals, etc.)
+  createdAt       DateTime        @default(now())
+
+  milestone       GrowthMilestone @relation(fields: [milestoneId], references: [id], onDelete: Cascade)
+
+  @@index([memberId])
+  @@index([milestoneId])
+  @@index([ts])
+}
+
+model MemberGrowthSummary {
+  id              String   @id @default(cuid())
+  memberId        String   @unique  // one summary per member
+  updatedAt       DateTime @updatedAt
+  summaryMarkdown String   @db.Text
+  tagsJson        String?  @db.Text  // JSON array of tags like ["leader", "mentor", "active"]
+
+  @@index([memberId])
+}
